@@ -1,0 +1,11 @@
+{
+  "userName":     { "text": "Your name (blank = none)", "type": "textbox", "value": "" },
+  "hour24":       { "text": "24-hour clock", "type": "checkbox", "value": false },
+  "showSeconds":  { "text": "Show seconds", "type": "checkbox", "value": false },
+  "showGreeting": { "text": "Show greeting", "type": "checkbox", "value": true },
+  "showProgress": { "text": "Show progress line", "type": "checkbox", "value": true },
+  "progressMode": { "text": "Progress line tracks", "type": "dropdown", "value": 0, "items": ["Today", "This week", "This year"] },
+  "fontStyle":    { "text": "Font style", "type": "dropdown", "value": 0, "items": ["Editorial (thin sans + serif)", "Serif", "Clean (Segoe, works offline)", "Mono"] },
+  "grain":        { "text": "Film grain", "type": "slider", "value": 6, "min": 0, "max": 20, "step": 1 },
+  "ambient":      { "text": "Slow drifting light", "type": "checkbox", "value": false }
+}

@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minimal Clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@100..500&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@100..400&display=swap">
+<style>
+  :root {
+    --ink: #ecebe8;
+    --ink-2: rgb(236 235 232 / .60);
+    --ink-3: rgb(236 235 232 / .32);
+    --line: rgb(236 235 232 / .16);
+    --grain: .2;
+    --dim: 0;
+
+    --sans: "Inter Tight", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+
+    --time-font: var(--sans);
+    --time-weight: 200;
+    --time-track: -0.045em;
+    --time-size: clamp(72px, 7.4vw, 200px);
+    --date-font: var(--serif);
+    --date-style: italic;
+    --date-size: clamp(18px, 1.55vw, 40px);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050505; }
+  body {
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    user-select: none;
+    cursor: default;
+  }
+
+  /* ---------- background ---------- */
+  .photo {
+    position: fixed; inset: 0;
+    background: #050505 center / cover no-repeat;
+    background-image: url("bg.png");
+    transform-origin: 50% 40%;
+  }
+  body.drift .photo, body.drift .crown { animation: drift 70s ease-in-out infinite alternate; }
+  @keyframes drift { from { transform: scale(1); } to { transform: scale(1.07) translate(-.6%, .4%); } }
+
+  /* cursor parallax: the photo sits in a box a little bigger than the screen (--ov % per side)
+     and only the wrapper moves. That's a GPU transform on one layer: no repaint, no layout. */
+  .par { position: fixed; inset: 0; }
+  /* the glide itself is a CSS transition, which the compositor runs off the main thread */
+  body.par-on .par { will-change: transform; transition: transform 1.25s cubic-bezier(.2, .65, .3, 1); }
+  body.par-on .photo, body.par-on .grain, body.par-on .crown { inset: calc(var(--ov) * -1vh) calc(var(--ov) * -1vw); }
+
+  /* crown: its jewels glow softly and a few sparkle, only while a song plays
+     ("crown" in the script). The glow isn't animated while music plays: it's painted once, so it
+     costs nothing per frame; it only fades in/out when a song starts or stops. Sparkles are small
+     GPU layers whose transform + opacity change ~25 times a second, only while one is showing. */
+  .crown { position: fixed; inset: 0; pointer-events: none; }
+  .crown-glow {
+    /* the crown's own highlights, blurred into a soft bloom (crown-bloom.png, from art/crown-bloom.html) */
+    position: absolute; left: 27%; top: 0; width: 42%; height: 36%;
+    background: url("crown-bloom.png") 0 0 / 100% 100% no-repeat;
+    opacity: 0; transition: opacity 1.6s ease;
+  }
+  body.crown-play .crown-glow { opacity: var(--crown-glow, .55); }
+  .spark {
+    position: absolute; width: 4.2%; aspect-ratio: 1; opacity: 0; will-change: transform, opacity;
+    background:
+      radial-gradient(circle, rgb(255 254 250) 0 4%, rgb(255 252 244 / .7) 9%, rgb(255 250 240 / .18) 22%, rgb(255 250 240 / 0) 40%),
+      linear-gradient(90deg, rgb(255 253 247 / 0) 4%, rgb(255 253 247 / .95) 50%, rgb(255 253 247 / 0) 96%) center / 100% 4% no-repeat,
+      linear-gradient(0deg, rgb(255 253 247 / 0) 4%, rgb(255 253 247 / .95) 50%, rgb(255 253 247 / 0) 96%) center / 4% 100% no-repeat;
+  }
+  body:not(.crown-on) .crown { display: none; }
+  .dim      { position: fixed; inset: 0; background: rgb(0 0 0 / var(--dim)); }
+  .scrim    { position: fixed; inset: 0; pointer-events: none; transition: background .6s ease; }
+  .vignette { position: fixed; inset: 0; background: radial-gradient(125% 100% at 50% 45%, transparent 58%, rgb(0 0 0 / .38) 100%); }
+  /* film-style grain: grey noise blended with "overlay", so it textures lit areas
+     without lifting the blacks into a haze */
+  .grain {
+    position: fixed; inset: 0;
+    opacity: var(--grain);
+    mix-blend-mode: overlay;
+    background-size: 220px 220px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ---------- clock ---------- */
+  .stage {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    padding: 0 7.5vw;
+    text-align: center;
+    opacity: 0; transform: translateY(1.2vh);
+    transition: opacity 1.6s ease, transform 1.6s cubic-bezier(.2, .7, .2, 1);
+  }
+  body.ready .stage { opacity: 1; transform: none; }
+  body.static .stage { display: none; }
+  body.instant *, body.instant .stage { transition: none !important; }
+
+  .greeting {
+    margin: 0 0 1.8vh;
+    font: 500 clamp(10px, .66vw, 16px)/1 var(--sans);
+    letter-spacing: .36em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  .time {
+    margin: 0;
+    display: flex; align-items: baseline; gap: .1em;
+    font-family: var(--time-font);
+    font-weight: var(--time-weight);
+    font-size: var(--time-size);
+    line-height: .92;
+    letter-spacing: var(--time-track);
+    font-variant-numeric: tabular-nums;
+  }
+  .aside { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: .3em; letter-spacing: 0; white-space: nowrap; }
+  .aside > :empty { display: none; }
+  .ampm { font: italic 400 calc(var(--time-size) * .2)/1 var(--serif); color: var(--ink-2); }
+  .sec  { font: 300 calc(var(--time-size) * .1)/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: .08em; color: var(--ink-3); }
+
+  .date {
+    margin: 2vh 0 0;
+    font-family: var(--date-font);
+    font-style: var(--date-style);
+    font-weight: 400;
+    font-size: var(--date-size);
+    line-height: 1.1;
+    color: var(--ink-2);
+  }
+
+  .progress {
+    margin-top: 3.6vh;
+    display: flex; align-items: center; gap: 14px;
+    font: 500 clamp(9px, .54vw, 13px)/1 var(--sans);
+    letter-spacing: .3em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .track { position: relative; width: clamp(120px, 9vw, 240px); height: 1px; background: var(--line); overflow: hidden; }
+  .fill  { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ink-2); transition: width 1.2s ease; }
+
+  /* ---------- now playing ---------- */
+  .np {
+    margin-top: 4vh;
+    display: flex; align-items: center; gap: 12px;
+    max-width: 19vw;
+    font-size: clamp(14px, 1vw, 24px);
+    opacity: 0; transform: translateY(6px);
+    transition: opacity .9s ease, transform .9s ease;
+  }
+  .np.show { opacity: 1; transform: none; }
+  .np.show.paused { opacity: .42; }
+  .np .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: .62em; flex: none; }
+  /* the bars move by the "pulse" stepper in the script (8 steps a second), not a CSS animation:
+     an endless CSS animation makes the page redraw at the monitor's full refresh rate */
+  .np .bars i { width: 2px; height: 100%; background: var(--ink-2); transform-origin: bottom; transform: scaleY(.3); }
+  .np .txt { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; line-height: 1.3; color: var(--ink-2); }
+  .np .title { font: italic 400 1.18em var(--serif); color: var(--ink); flex: 0 12 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+  .np .artist { font-weight: 300; flex: 0 0 auto; max-width: 11em; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+  body.pos-right .np, body.pos-br .np { flex-direction: row-reverse; }
+  body.f-mono .np .title { font: 300 1em var(--mono); }
+
+  /* ---------- audio visualizer: thin mirrored bars under the song ("viz" in the script) ---------- */
+  .viz {
+    display: block; margin-top: 2.4vh;
+    width: clamp(200px, 15vw, 380px); height: clamp(22px, 2.3vw, 54px);
+    opacity: 0; transition: opacity 1s ease;
+  }
+  body.viz-play .viz { opacity: .9; }
+  body:not(.viz-on) .viz { display: none; }
+  body.viz-on .np .bars { display: none; }          /* the visualizer says it better */
+
+  /* ---------- synced lyrics ----------
+     Only transform + opacity ever animate (GPU compositor, no layout/paint per frame). */
+  .ly-scrim {
+    position: fixed; inset: 0; pointer-events: none;
+    opacity: 0; transition: opacity 1.2s ease;
+    background: radial-gradient(36% 58% at 17% 52%, rgb(0 0 0 / .42), transparent 75%);
+  }
+  .lyrics {
+    position: fixed; top: 50%; left: 7.5vw; width: 25vw; height: 56vh;
+    transform: translateY(-50%);
+    overflow: hidden; pointer-events: none;
+    opacity: 0; transition: opacity 1.2s ease;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26%, #000 66%, transparent 100%);
+            mask-image: linear-gradient(to bottom, transparent 0, #000 26%, #000 66%, transparent 100%);
+  }
+  body.ly-on .lyrics, body.ly-on .ly-scrim { opacity: 1; }
+  body.ly-on.ly-paused .lyrics { opacity: .38; }
+  .ly-list {
+    position: absolute; left: 0; right: 0; top: 0;
+    will-change: transform;
+    transition: transform .8s cubic-bezier(.22, .8, .24, 1);
+  }
+  .ly-line {
+    margin: 0; padding: .6vh 0;
+    font: italic 400 clamp(20px, 1.8vw, 48px)/1.22 var(--serif);
+    color: var(--ink);
+    opacity: .2; transform: scale(.94); transform-origin: 0 50%;
+    transition: opacity .7s ease, transform .8s cubic-bezier(.22, .8, .24, 1);
+  }
+  .ly-line.past { opacity: .09; }
+  .ly-line.near { opacity: .36; }
+  .ly-line.cur  { opacity: 1; transform: none; }
+  .ly-gap { display: flex; gap: .34em; padding: 1.4vh 0; }
+  .ly-gap i { width: .2em; height: .2em; border-radius: 50%; background: currentColor; }   /* breathing: the pulse stepper */
+  /* clock on the left -> lyrics go right */
+  body.ly-right .lyrics { left: auto; right: 7.5vw; text-align: right; }
+  body.ly-right .ly-line { transform-origin: 100% 50%; }
+  body.ly-right .ly-gap { justify-content: flex-end; }
+  body.ly-right .ly-scrim { background: radial-gradient(36% 58% at 83% 52%, rgb(0 0 0 / .42), transparent 75%); }
+  body.ly-serif .ly-line:not(.ly-gap) { font-style: normal; }
+  body.ly-sans .ly-line:not(.ly-gap) { font: 300 clamp(18px, 1.5vw, 40px)/1.32 var(--sans); letter-spacing: -.01em; }
+
+  [hidden] { display: none !important; }
+
+  /* ---------- layouts ---------- */
+  body.pos-right  .stage { align-items: flex-end;   text-align: right; }
+  body.pos-left   .stage { align-items: flex-start; text-align: left; }
+  body.pos-bl     .stage { align-items: flex-start; text-align: left;  justify-content: flex-end; padding-bottom: 10vh; }
+  body.pos-br     .stage { align-items: flex-end;   text-align: right; justify-content: flex-end; padding-bottom: 10vh; }
+  body.pos-center { --time-size: clamp(88px, 11.5vw, 300px); --date-size: clamp(20px, 2.05vw, 50px); }
+  body.pos-center .stage { transform: translateY(-3vh); }
+  body.pos-center.ready .stage { transform: translateY(-4.5vh); }
+  /* trailing letter-spacing makes tracked caps look off-centre; compensate */
+  body.pos-center .greeting, body.pos-center.f-serif .date { padding-left: .36em; }
+  body.pos-right .greeting, body.pos-br .greeting,
+  body.pos-right.f-serif .date, body.pos-br.f-serif .date { margin-right: -.36em; }
+  body.pos-right .progress, body.pos-br .progress { margin-right: -.3em; }
+
+  /* soft dark pool behind the text so it reads on any image */
+  body.pos-right  .scrim { background: radial-gradient(42% 55% at 84% 52%, rgb(0 0 0 / .42), transparent 75%); }
+  body.pos-left   .scrim { background: radial-gradient(42% 55% at 16% 52%, rgb(0 0 0 / .42), transparent 75%); }
+  body.pos-bl     .scrim { background: radial-gradient(45% 45% at 14% 82%, rgb(0 0 0 / .45), transparent 75%); }
+  body.pos-br     .scrim { background: radial-gradient(45% 45% at 86% 82%, rgb(0 0 0 / .45), transparent 75%); }
+  body.pos-center .scrim { background: radial-gradient(40% 40% at 50% 47%, rgb(0 0 0 / .40), transparent 75%); }
+
+  /* ---------- font styles ---------- */
+  body.f-serif {
+    --time-font: var(--serif); --time-weight: 400; --time-track: -0.02em;
+    --date-font: var(--sans);  --date-style: normal;
+    --time-size: clamp(80px, 8.6vw, 230px);
+  }
+  body.f-serif.pos-center { --time-size: clamp(96px, 13vw, 340px); }
+  body.f-serif .time { line-height: .85; }
+  body.f-serif .date { font-size: clamp(10px, .72vw, 18px); letter-spacing: .34em; text-transform: uppercase; font-weight: 500; color: var(--ink-3); margin-top: 2.8vh; }
+
+  body.f-clean {
+    --time-font: "Segoe UI Variable Display", "Segoe UI", sans-serif; --time-weight: 200; --time-track: -0.03em;
+    --date-font: "Segoe UI Variable Display", "Segoe UI", sans-serif; --date-style: normal;
+  }
+  body.f-clean .date { font-weight: 300; }
+  body.f-clean .greeting, body.f-clean .progress, body.f-clean .sec { font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+
+  body.f-mono {
+    --time-font: var(--mono); --time-weight: 200; --time-track: -0.06em;
+    --date-font: var(--mono); --date-style: normal;
+    --date-size: clamp(13px, .9vw, 24px);
+  }
+  body.f-mono .date { font-weight: 300; letter-spacing: .12em; }
+  body.f-mono .greeting, body.f-mono .progress, body.f-mono .sec { font-family: var(--mono); }
+</style>
+</head>
+<body>
+  <!-- grain lives in the moving layer, so its blend is baked in once instead of redone each frame -->
+  <div class="par" id="par"><div class="photo" id="photo"></div><div class="grain"></div>
+    <div class="crown" id="crown"><div class="crown-glow"></div><i class="spark"></i><i class="spark"></i><i class="spark"></i></div></div>
+  <div class="dim"></div>
+  <div class="scrim"></div>
+  <div class="vignette"></div>
+
+  <div class="ly-scrim"></div>
+  <section class="lyrics" id="lyrics"><div class="ly-list" id="lyList"></div></section>
+
+  <main class="stage">
+    <p class="greeting" id="greeting"></p>
+    <h1 class="time"><span id="hm">--:--</span><span class="aside"><span class="ampm" id="ampm"></span><span class="sec" id="sec"></span></span></h1>
+    <p class="date" id="date"></p>
+    <div class="progress" id="progress">
+      <span id="plbl">day</span>
+      <span class="track"><span class="fill" id="pfill"></span></span>
+      <span id="ppct">0%</span>
+    </div>
+    <div class="np" id="np">
+      <span class="bars"><i></i><i></i><i></i></span>
+      <span class="txt"><span class="title" id="npTitle"></span><span class="artist" id="npArtist"></span></span>
+    </div>
+    <canvas class="viz" id="viz"></canvas>
+  </main>
+
+<script>
+  // Defaults match project.json. Wallpaper Engine overrides them through
+  // wallpaperPropertyListener; URL params (?layout=left&font=1&static=1) are for previews.
+  const cfg = {
+    name: '',
+    h24: false,
+    seconds: false,
+    greeting: true,
+    progress: true,
+    progressMode: 0,     // 0 today, 1 this week, 2 this year
+    font: 0,             // 0 editorial, 1 serif, 2 clean, 3 mono
+    layout: 'right',     // right | left | bl | br | center
+    grain: 5,            // 0..20
+    dim: 0,              // 0..80
+    drift: false,
+    parallax: 5,         // 0 off .. 10 (each step = 0.25% of the screen per side)
+    crown: 5,            // crown glow + sparkles while music plays: 0 off .. 10
+    viz: true,           // audio visualizer under the song
+    media: true,         // now playing line
+    lyrics: true,        // synced lyrics
+    lyFont: 0,           // 0 serif italic, 1 serif, 2 sans
+    lyOffset: 0,         // timing nudge in tenths of a second (-20..20)
+    image: 'bg.png'
+  };
+
+  const params = new URLSearchParams(location.search);
+  if (params.has('perf')) { window.__errs = []; addEventListener('error', e => window.__errs.push(e.message)); }
+  for (const [k, v] of params) {
+    if (!(k in cfg)) continue;
+    cfg[k] = typeof cfg[k] === 'boolean' ? (v === '1' || v === 'true')
+           : typeof cfg[k] === 'number'  ? Number(v) : v;
+  }
+  if (params.has('static'))  document.body.classList.add('static');
+  if (params.has('instant')) document.body.classList.add('instant');
+
+  const $ = id => document.getElementById(id);
+  // cursor parallax state: n* = cursor (-1..1), t* = target px, x/y = current px, s* = max px
+  const PAR = { nx: 0, ny: 0, x: 0, y: 0, sx: 0, sy: 0, timer: 0 };
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+                  'August', 'September', 'October', 'November', 'December'];
+  const FONTS = ['f-editorial', 'f-serif', 'f-clean', 'f-mono'];
+  const LAYOUTS = ['right', 'left', 'bl', 'br', 'center'];
+
+  function greetingFor(h) {
+    if (h < 5)  return 'good night';
+    if (h < 12) return 'good morning';
+    if (h < 17) return 'good afternoon';
+    if (h < 22) return 'good evening';
+    return 'good night';
+  }
+
+  function progressFor(now) {
+    const secs = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+    if (cfg.progressMode === 1) {
+      const dayIdx = (now.getDay() + 6) % 7;           // Monday = 0
+      return { label: 'week', frac: (dayIdx * 86400 + secs) / 604800 };
+    }
+    if (cfg.progressMode === 2) {
+      const y = now.getFullYear();
+      const start = new Date(y, 0, 1), end = new Date(y + 1, 0, 1);
+      return { label: String(y), frac: (now - start) / (end - start) };
+    }
+    return { label: 'day', frac: secs / 86400 };
+  }
+
+  function applyLook() {
+    const b = document.body;
+    FONTS.forEach(c => b.classList.remove(c));
+    b.classList.add(FONTS[cfg.font] || FONTS[0]);
+    LAYOUTS.forEach(l => b.classList.remove('pos-' + l));
+    b.classList.add('pos-' + (LAYOUTS.includes(cfg.layout) ? cfg.layout : 'right'));
+    b.classList.toggle('drift', !!cfg.drift);
+    b.classList.toggle('ly-right', cfg.layout === 'left' || cfg.layout === 'bl');
+    b.classList.toggle('ly-serif', cfg.lyFont === 1);
+    b.classList.toggle('ly-sans', cfg.lyFont === 2);
+    if (typeof measureLyrics === 'function' && LY.els.length) requestAnimationFrame(measureLyrics);
+    b.style.setProperty('--grain', String(Math.max(0, Math.min(20, cfg.grain)) * 0.04));
+    b.style.setProperty('--dim', String(Math.max(0, Math.min(80, cfg.dim)) / 100));
+    $('photo').style.backgroundImage = 'url("' + cfg.image.replace(/"/g, '%22') + '")';
+    const ov = Math.max(0, Math.min(10, cfg.parallax)) * 0.25;
+    b.style.setProperty('--ov', String(ov));
+    b.classList.toggle('par-on', ov > 0);
+    parMeasure();
+    crownLook();
+    vizLook();
+  }
+
+  function render() {
+    const now = new Date();
+    const h = now.getHours(), m = now.getMinutes(), s = now.getSeconds();
+    const mm = String(m).padStart(2, '0');
+
+    if (cfg.h24) {
+      $('hm').textContent = String(h).padStart(2, '0') + ':' + mm;
+      $('ampm').textContent = '';
+    } else {
+      $('hm').textContent = (h % 12 || 12) + ':' + mm;
+      $('ampm').textContent = h < 12 ? 'am' : 'pm';
+    }
+    $('sec').textContent = cfg.seconds ? String(s).padStart(2, '0') : '';
+
+    const name = String(cfg.name || '').trim();
+    $('greeting').textContent = greetingFor(h) + (name ? ', ' + name : '');
+    $('greeting').hidden = !cfg.greeting;
+
+    $('date').textContent = DAYS[now.getDay()] + ', ' + now.getDate() + ' ' + MONTHS[now.getMonth()];
+
+    const p = progressFor(now);
+    $('progress').hidden = !cfg.progress;
+    $('plbl').textContent = p.label;
+    $('pfill').style.width = (p.frac * 100).toFixed(2) + '%';
+    $('ppct').textContent = Math.floor(p.frac * 100) + '%';
+  }
+
+  // Tick exactly on the second (or minute) boundary, so the clock never drifts.
+  let timer;
+  function schedule() {
+    clearTimeout(timer);
+    const step = cfg.seconds ? 1000 : 60000;
+    timer = setTimeout(() => { render(); schedule(); }, step - (Date.now() % step) + 15);
+  }
+
+  // Wallpaper Engine calls this on load and whenever you change a setting in its panel.
+  window.wallpaperPropertyListener = {
+    applyUserProperties(p) {
+      if (p.username)     cfg.name = p.username.value;
+      if (p.hour24)       cfg.h24 = !!p.hour24.value;
+      if (p.showseconds)  cfg.seconds = !!p.showseconds.value;
+      if (p.showgreeting) cfg.greeting = !!p.showgreeting.value;
+      if (p.showprogress) cfg.progress = !!p.showprogress.value;
+      if (p.progressmode) cfg.progressMode = Number(p.progressmode.value);
+      if (p.fontstyle)    cfg.font = Number(p.fontstyle.value);
+      if (p.layout)       cfg.layout = String(p.layout.value);
+      if (p.grain)        cfg.grain = Number(p.grain.value);
+      if (p.dim)          cfg.dim = Number(p.dim.value);
+      if (p.drift)        cfg.drift = !!p.drift.value;
+      if (p.parallax)     cfg.parallax = Number(p.parallax.value);
+      if (p.crownglow)    cfg.crown = Number(p.crownglow.value);
+      if (p.visualizer)   cfg.viz = !!p.visualizer.value;
+      if (p.showmedia)    { cfg.media = !!p.showmedia.value; renderMedia(); }
+      if (p.lyricsfont)   cfg.lyFont = Number(p.lyricsfont.value);
+      if (p.lyricsoffset) { cfg.lyOffset = Number(p.lyricsoffset.value); lyTick(); }
+      if (p.showlyrics)   {
+        cfg.lyrics = !!p.showlyrics.value;
+        if (cfg.lyrics && !LY.lines.length) { LY.key = ''; lyTrack(media.title, media.artist); }
+        lyVisibility();
+      }
+      if (p.customimage) {
+        const v = p.customimage.value;
+        let path = '';
+        try { path = v ? decodeURIComponent(v) : ''; } catch (e) { path = v || ''; }
+        cfg.image = path ? 'file:///' + path.replace(/\\/g, '/') : 'bg.png';
+      }
+      applyLook(); render(); schedule();
+    }
+  };
+
+  // ---- now playing (Wallpaper Engine media integration: Spotify, browsers, anything
+  //      that shows up in Windows' media controls) ----
+  const MI = window.wallpaperMediaIntegration || { PLAYBACK_STOPPED: 0, PLAYBACK_PLAYING: 1, PLAYBACK_PAUSED: 2 };
+  const media = { title: '', artist: '', state: -1 };   // -1 = unknown yet
+
+  function renderMedia() {
+    const el = $('np');
+    el.hidden = !cfg.media;
+    const has = !!media.title && media.state !== MI.PLAYBACK_STOPPED;
+    const playing = has && (media.state === MI.PLAYBACK_PLAYING || media.state === -1);
+    el.classList.toggle('show', has);
+    el.classList.toggle('playing', playing);
+    el.classList.toggle('paused', has && !playing);
+    if (has) {
+      $('npTitle').textContent = media.title;
+      $('npArtist').textContent = media.artist ? '  —  ' + media.artist : '';
+    }
+    pulseSync();
+    crownSync();
+    vizSync();
+  }
+
+  // ---- synced lyrics (LRCLIB) -------------------------------------------------------
+  // Zero per-frame work: we compute when the next line starts and sleep until then.
+  // Playback position = last position Windows reported + time elapsed since (while playing).
+  const LY = { lines: [], els: [], offsets: [], cur: -2, anchor: 0,
+               basePos: 0, baseT: performance.now(), playing: false, duration: 0,
+               lastTimeline: -1e9, key: '', token: 0, timer: 0 };
+  const lyList = $('lyList');
+  const PERF = params.has('perf') ? { ticks: 0, changes: 0, ms: 0, maxMs: 0,
+                                      parUpdates: 0, moves: 0, pulses: 0, soundDraws: 0, sparks: 0, vizDraws: 0 } : null;
+
+  function lyPos() {
+    return LY.basePos + (LY.playing ? (performance.now() - LY.baseT) / 1000 : 0) + cfg.lyOffset / 10;
+  }
+
+  function parseLRC(text) {
+    const raw = [];
+    for (const row of String(text || '').split('\n')) {
+      const tags = [...row.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+      if (!tags.length) continue;
+      const words = row.replace(/\[[^\]]*\]/g, '').trim();
+      for (const m of tags) raw.push({ t: +m[1] * 60 + +m[2], text: words });
+    }
+    raw.sort((a, b) => a.t - b.t);
+    const lines = [];
+    for (const l of raw) {
+      if (!l.text) {                                                          // instrumental
+        if (!lines.length || !lines[lines.length - 1].gap) lines.push({ t: l.t, gap: true });
+      } else lines.push(l);
+    }
+    if (lines.length && !lines[0].gap && lines[0].t > 4) lines.unshift({ t: 0, gap: true });   // intro
+    return lines;
+  }
+
+  function buildLyrics(lines) {
+    clearTimeout(LY.timer);
+    LY.lines = lines; LY.cur = -2;
+    const frag = document.createDocumentFragment();
+    LY.els = lines.map(l => {
+      const d = document.createElement('div');
+      d.className = l.gap ? 'ly-line ly-gap' : 'ly-line';
+      if (l.gap) d.innerHTML = '<i></i><i></i><i></i>'; else d.textContent = l.text;
+      frag.appendChild(d);
+      return d;
+    });
+    lyList.replaceChildren(frag);
+    measureLyrics();
+  }
+
+  // Line positions are read once per song (and on resize / font change), never per frame.
+  function measureLyrics() {
+    if (!LY.els.length) return;
+    LY.anchor = $('lyrics').clientHeight * 0.42;
+    LY.offsets = LY.els.map(e => e.offsetTop + e.offsetHeight / 2);
+    if (LY.cur > -2) { const c = LY.cur; LY.cur = -2; setCurrent(c); }
+  }
+
+  function lineClass(k, i) {
+    const d = k - i, base = LY.lines[k].gap ? 'ly-line ly-gap' : 'ly-line';
+    return base + (d === 0 ? ' cur' : (d === 1 || d === -1) ? ' near' : d < -1 ? ' past' : '');
+  }
+
+  function setCurrent(i) {
+    const t0 = PERF ? performance.now() : 0;
+    const first = LY.cur === -2, prev = LY.cur;
+    LY.cur = i;
+    // only the lines whose state changes are touched (usually 3-4 elements)
+    const lo = first ? 0 : Math.max(0, Math.min(prev, i) - 1);
+    const hi = first ? LY.els.length - 1 : Math.min(LY.els.length - 1, Math.max(prev, i) + 1);
+    for (let k = lo; k <= hi; k++) {
+      const c = lineClass(k, i);
+      if (LY.els[k].className !== c) LY.els[k].className = c;
+    }
+    const y = LY.offsets[Math.max(0, i)] || 0;
+    lyList.style.transform = 'translate3d(0,' + Math.round(LY.anchor - y) + 'px,0)';
+    pulseSync();
+    if (PERF) { const ms = performance.now() - t0; PERF.changes++; PERF.ms += ms; PERF.maxMs = Math.max(PERF.maxMs, ms); }
+  }
+
+  function indexAt(t) {
+    let lo = 0, hi = LY.lines.length - 1, ans = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (LY.lines[mid].t <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
+    return ans;
+  }
+
+  function lyTick() {
+    clearTimeout(LY.timer);
+    if (PERF) PERF.ticks++;
+    if (!LY.lines.length) return;
+    const t = lyPos();
+    const i = indexAt(t);
+    if (i !== LY.cur) setCurrent(i);
+    if (!LY.playing) return;
+    const next = LY.lines[i + 1];
+    if (next) LY.timer = setTimeout(lyTick, Math.max(20, (next.t - t) * 1000 + 8));
+  }
+
+  function lyVisibility() {
+    const on = cfg.lyrics && LY.lines.length > 0 && !!media.title && media.state !== MI.PLAYBACK_STOPPED;
+    document.body.classList.toggle('ly-on', on);
+    document.body.classList.toggle('ly-paused', on && !LY.playing);
+    pulseSync();
+    crownSync();
+    vizSync();
+  }
+
+  function lyPlayback(state) {
+    const playing = state === MI.PLAYBACK_PLAYING || state === -1;
+    if (playing !== LY.playing) {
+      LY.basePos = lyPos() - cfg.lyOffset / 10;   // freeze where we are
+      LY.baseT = performance.now();
+      LY.playing = playing;
+    }
+    lyVisibility();
+    lyTick();
+  }
+
+  function lyTimeline(pos, dur) {
+    LY.basePos = +pos || 0;
+    LY.baseT = LY.lastTimeline = performance.now();
+    if (+dur > 0) LY.duration = +dur;
+    lyTick();
+  }
+
+  // -- fetching (one request per new song; results cached, including "no lyrics") --
+  const LY_CACHE_MAX = 150;
+  function cacheGet(k) { try { return localStorage.getItem('ly:' + k); } catch (e) { return null; } }
+  function cacheSet(k, v) {
+    try {
+      localStorage.setItem('ly:' + k, v);
+      const idx = JSON.parse(localStorage.getItem('ly:index') || '[]').filter(x => x !== k);
+      idx.push(k);
+      while (idx.length > LY_CACHE_MAX) localStorage.removeItem('ly:' + idx.shift());
+      localStorage.setItem('ly:index', JSON.stringify(idx));
+    } catch (e) {}
+  }
+  const cleanTitle = s => String(s || '').replace(/\s*[\(\[](feat|ft|with)\.?[^\)\]]*[\)\]]/ig, '').replace(/\s+-\s+.*$/, '').trim();
+  const firstArtist = s => String(s || '').split(/,|&|\sx\s|\sfeat\.?\s/i)[0].trim();
+
+  async function searchLRC(track, artist) {
+    const r = await fetch('https://lrclib.net/api/search?' + new URLSearchParams({ track_name: track, artist_name: artist }));
+    if (!r.ok) throw new Error('lrclib ' + r.status);
+    return r.json();
+  }
+  function pickLRC(list, dur) {
+    const synced = (list || []).filter(x => x && x.syncedLyrics);
+    if (!synced.length) return '';
+    if (dur > 0) synced.sort((a, b) => Math.abs(a.duration - dur) - Math.abs(b.duration - dur));
+    return synced[0].syncedLyrics;
+  }
+  async function fetchLyrics(title, artist) {
+    const k = (artist + '|' + title).toLowerCase();
+    const hit = cacheGet(k);
+    if (hit !== null) return hit;
+    try {
+      let lrc = pickLRC(await searchLRC(title, artist), LY.duration);
+      const t2 = cleanTitle(title), a2 = firstArtist(artist);
+      if (!lrc && (t2 !== title || a2 !== artist)) lrc = pickLRC(await searchLRC(t2, a2), LY.duration);
+      cacheSet(k, lrc);
+      return lrc;
+    } catch (e) { return ''; }                       // offline: try again next time this song plays
+  }
+
+  async function lyTrack(title, artist) {
+    const key = (artist + '|' + title).toLowerCase();
+    if (key === LY.key) return;
+    LY.key = key;
+    const token = ++LY.token;
+    // New song starts at 0, unless Windows already told us its position a moment ago
+    // (the timeline update can arrive just before the song-change update).
+    if (performance.now() - LY.lastTimeline > 1500) {
+      LY.basePos = 0; LY.baseT = performance.now(); LY.duration = 0;
+    }
+    LY.lines = []; LY.els = []; clearTimeout(LY.timer);
+    lyVisibility();
+    if (!title || !cfg.lyrics) return;
+    await new Promise(r => setTimeout(r, 600));       // let Windows report the duration first
+    if (token !== LY.token) return;
+    const lrc = await fetchLyrics(title, artist);
+    if (token !== LY.token) return;                   // song changed while we were fetching
+    buildLyrics(parseLRC(lrc));
+    lyVisibility();
+    lyTick();
+  }
+
+  // ---- pulse: the playing bars + the breathing dots in an instrumental gap ------------------
+  // These used to be endless CSS animations, which make the page redraw the whole wallpaper at
+  // the monitor's refresh rate (144 a second here) for as long as a song plays. One timer steps
+  // them 8 times a second instead, and only while they're actually on screen.
+  const PULSE_MS = 125;
+  const BARS = [[1.1, 0], [.75, .3], [1.35, .6]];        // [period s, phase s], the old CSS timings
+  const PULSE = { timer: 0, t0: performance.now(), bars: [...document.querySelectorAll('#np .bars i')], barsOn: false, dots: null };
+  function pulseSync() {
+    const np = $('np'), l = LY.lines[LY.cur];
+    const barsOn = !document.hidden && cfg.media && !cfg.viz && np.classList.contains('show') && np.classList.contains('playing');
+    const dots = !document.hidden && LY.playing && l && l.gap && document.body.classList.contains('ly-on') && LY.els[LY.cur] ? LY.els[LY.cur].children : null;
+    if (PULSE.barsOn && !barsOn) { for (const b of PULSE.bars) b.style.transform = ''; SOUND.bars = ['', '', '']; }
+    if (PULSE.dots && PULSE.dots !== dots) for (const d of PULSE.dots) { d.style.opacity = ''; d.style.transform = ''; }
+    PULSE.barsOn = barsOn; PULSE.dots = dots;
+    if ((barsOn || dots) && !PULSE.timer) PULSE.timer = setTimeout(pulseTick, 0);
+    else if (!barsOn && !dots && PULSE.timer) { clearTimeout(PULSE.timer); PULSE.timer = 0; }
+  }
+  function pulseTick() {
+    PULSE.timer = 0;
+    if (!PULSE.barsOn && !PULSE.dots) return;
+    // while sound data is coming in, onSound() draws these in the glow's frames instead
+    if (performance.now() - SOUND.at > 300) {
+      const t = (performance.now() - PULSE.t0) / 1000;
+      if (PULSE.barsOn) PULSE.bars.forEach((b, i) => {
+        const v = .5 - .5 * Math.cos(Math.PI * (t + BARS[i][1]) / BARS[i][0]);    // up and down, eased at both ends
+        b.style.transform = 'scaleY(' + (.22 + .78 * v).toFixed(2) + ')';
+      });
+      pulseDots();
+      if (PERF) PERF.pulses++;
+    }
+    PULSE.timer = setTimeout(pulseTick, PULSE_MS);
+  }
+  function pulseDots() {
+    if (!PULSE.dots) return;
+    const t = (performance.now() - PULSE.t0) / 1000;
+    for (let i = 0; i < PULSE.dots.length; i++) {
+      const v = .5 - .5 * Math.cos(2 * Math.PI * (t - i * .22) / 1.8);             // a slow breath, each dot a beat behind
+      PULSE.dots[i].style.opacity = (.2 + .8 * v).toFixed(2);
+      PULSE.dots[i].style.transform = 'scale(' + (.75 + .25 * v).toFixed(3) + ')';
+    }
+  }
+  document.addEventListener('visibilitychange', pulseSync);
+
+  // ---- audio visualizer: thin mirrored bars under the song while it plays -------------------
+  // One small canvas, drawn once per sound update (~30 a second). Each bar eases up in ~50 ms and
+  // down over ~220 ms, so it flows instead of flickering. Paused or silent, it settles flat and
+  // stops drawing. The crown sparkles ride in these same frames instead of adding their own.
+  const VIZ = { el: $('viz'), ctx: null, n: 48, h: new Float32Array(48), peak: .3, on: false, play: false, flat: true, w: 1, ht: 1, bw: 2, step: 0 };
+  function vizLook() {
+    VIZ.on = !!cfg.viz;
+    document.body.classList.toggle('viz-on', VIZ.on);
+    if (VIZ.on) vizSize();
+    vizSync();
+    pulseSync();
+  }
+  function vizSize() {
+    const r = VIZ.el.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    VIZ.el.width = VIZ.w = Math.max(1, Math.round(r.width * dpr));
+    VIZ.el.height = VIZ.ht = Math.max(1, Math.round(r.height * dpr));
+    VIZ.bw = Math.max(1, Math.round(2 * dpr));
+    VIZ.step = (VIZ.w - VIZ.bw) / (VIZ.n - 1);
+    VIZ.ctx = VIZ.el.getContext('2d');
+    vizDraw();
+  }
+  function vizSync() {
+    VIZ.play = VIZ.on && !document.hidden && !!media.title && (media.state === MI.PLAYBACK_PLAYING || media.state === -1);
+    document.body.classList.toggle('viz-play', VIZ.play);
+  }
+  function vizStep(a, dt) {                                       // true when it drew a frame
+    if (!VIZ.on || !VIZ.ctx) return false;
+    const n = VIZ.n, h = VIZ.h, lvl = new Float32Array(n);
+    let top = 0;
+    for (let i = 0; i < n; i++) {
+      const b = (i * 56 / n) | 0;
+      lvl[i] = (a[b] + a[64 + b]) * .5 * (1 + b / 18);              // lift the highs, which are naturally quieter
+      if (lvl[i] > top) top = lvl[i];
+    }
+    VIZ.peak = Math.max(top, VIZ.peak * .996, .05);                 // follows the volume
+    const up = 1 - Math.exp(-dt / .05), down = 1 - Math.exp(-dt / .22);
+    let moving = false;
+    for (let i = 0; i < n; i++) {
+      const target = VIZ.play ? Math.min(1, Math.pow(lvl[i] / VIZ.peak, .72)) * .92 : 0;
+      h[i] += (target - h[i]) * (target > h[i] ? up : down);
+      if (h[i] > .003) moving = true;
+    }
+    if (!moving && VIZ.flat) return false;                         // settled: nothing to draw
+    VIZ.flat = !moving;
+    vizDraw();
+    return true;
+  }
+  function vizDraw() {
+    const c = VIZ.ctx;
+    if (!c) return;
+    const n = VIZ.n, H = VIZ.ht, mid = H / 2, bw = VIZ.bw;
+    c.clearRect(0, 0, VIZ.w, H);
+    c.fillStyle = '#ecebe8';
+    for (let i = 0; i < n; i++) {
+      const hh = Math.max(bw, Math.round(VIZ.h[i] * H));
+      c.globalAlpha = (.24 + .6 * VIZ.h[i]) * Math.min(1, (i + 1) / 7, (n - i) / 7);   // fades out at both ends
+      c.fillRect(Math.round(i * VIZ.step), Math.round(mid - hh / 2), bw, hh);
+    }
+    c.globalAlpha = 1;
+    if (PERF) PERF.vizDraws++;
+  }
+
+  // ---- sound: real levels on the playing bars + beats for the crown ------------------------
+  // Wallpaper Engine passes the sound spectrum (64 bands per ear) about 30 times a second. Each
+  // call only updates running levels. The bars are redrawn at most 12 times a second (or ride in
+  // the crown's frames while a sparkle is showing), and a strong bass hit may add a sparkle.
+  const SOUND = { lv: [0, 0, 0], peak: [.2, .12, .06], last: 0, prev: 0, at: -1e9, bars: ['', '', ''], hit: false };
+  const FLOOR = [.06, .04, .02];                                // so faint noise in near-silence counts for nothing
+  function band(a, lo, hi) { let s = 0; for (let i = lo; i < hi; i++) s += a[i] + a[64 + i]; return s / (2 * (hi - lo)); }
+  function drawBars() {
+    if (!PULSE.barsOn || performance.now() - SOUND.at > 300) return;
+    for (let k = 0; k < 3; k++) {
+      const s = 'scaleY(' + (.22 + .78 * Math.min(1, SOUND.lv[k] / SOUND.peak[k])).toFixed(2).replace(/\d$/, d => d < 5 ? '0' : '5') + ')';
+      if (s !== SOUND.bars[k]) { SOUND.bars[k] = s; PULSE.bars[k].style.transform = s; }
+    }
+  }
+  function onSound(a) {
+    if (!a || a.length < 128 || document.hidden) return;
+    const raw = [band(a, 0, 5), band(a, 6, 24), band(a, 25, 60)];   // bass, mids, highs
+    for (let k = 0; k < 3; k++) {
+      const v = raw[k], l = SOUND.lv[k];
+      SOUND.lv[k] = v > l ? v : l * .8 + v * .2;                     // snap up, ease down
+      SOUND.peak[k] = Math.max(SOUND.lv[k], SOUND.peak[k] * .997, FLOOR[k]);   // follows the volume
+    }
+    const b = SOUND.lv[0] / SOUND.peak[0];                          // a strong bass hit can add a sparkle
+    if (b > .85 && !SOUND.hit) { SOUND.hit = true; if (!CROWN.demo) crownBeat(); } else if (b < .6) SOUND.hit = false;
+    const now = performance.now(), dt = Math.min(.1, (now - (SOUND.prev || now)) / 1000);
+    SOUND.prev = now;
+    if (PULSE.barsOn || PULSE.dots) SOUND.at = now;
+    // while the visualizer or a sparkle is moving, everything rides in this one frame
+    if (vizStep(a, dt) | (CROWN.live.length > 0)) {
+      if (CROWN.live.length) crownStep(now);
+      drawBars();
+      pulseDots();
+      SOUND.last = now;
+      if (PERF) PERF.soundDraws++;
+      return;
+    }
+    if (now - SOUND.last < 83) return;
+    SOUND.last = now;
+    drawBars();
+    pulseDots();
+    if (PERF) PERF.soundDraws++;
+  }
+  if (window.wallpaperRegisterAudioListener) window.wallpaperRegisterAudioListener(onSound);
+
+  // ---- crown: a soft glow + sparkles on its jewels while a song plays ---------------------
+  // The glow fades in when a song starts and out when it stops (CSS; painted once, then free).
+  // Sparkles: one every ~2 s at a random jewel (a strong beat can bring one forward), each a soft
+  // four-point twinkle of ~0.8 s, at most two at once. They're drawn ~25 times a second only
+  // while one is showing; between them, and whenever nothing plays, nothing runs.
+  const CROWN_PTS = [
+    // jewels on the crown band, found by art/crown-points.html: [x, y] as a share of the image
+    [.3765, .2681, 0], [.3452, .3139, 0], [.4439, .2443, 0], [.4117, .2169, 0], [.4792, .2646, 0], [.5496, .2451, 0], [.5888, .2601, 0],
+    [.5218, .261, 0], [.3606, .2257, 0], [.4147, .2813, 0], [.3309, .2707, 0], [.4529, .1966, 0], [.5501, .1861, 0], [.4802, .1799, 0],
+    // tips of the three tallest spikes: a bigger, rarer star
+    [.4835, .045, 1], [.3917, .045, 1], [.5619, .037, 1]
+  ];
+  const CROWN = { level: 0, play: false, els: [...document.querySelectorAll('#crown .spark')], live: [], tick: 0, next: 0, lastPt: -1, lastBeat: 0, lastSpawn: 0, lastStep: 0 };
+  function crownLook() {
+    CROWN.level = Math.max(0, Math.min(10, cfg.crown)) / 10;
+    document.body.classList.toggle('crown-on', CROWN.level > 0);
+    document.body.style.setProperty('--crown-glow', (.25 + .6 * CROWN.level).toFixed(2));   // 5 -> .55
+    if (!CROWN.level) { CROWN.play = true; }                         // forces crownSync() to switch it all off
+    crownSync();
+  }
+  function crownSync() {
+    const playing = CROWN.level > 0 && !document.hidden && !!media.title && (media.state === MI.PLAYBACK_PLAYING || media.state === -1);
+    if (playing === CROWN.play) return;
+    CROWN.play = playing;
+    document.body.classList.toggle('crown-play', playing);
+    clearTimeout(CROWN.next);
+    if (playing && !CROWN.demo) CROWN.next = setTimeout(crownLoop, 900);
+  }
+  function crownLoop() {
+    if (!CROWN.play) return;
+    if (performance.now() - CROWN.lastSpawn > 1200) crownSpark(false);   // a beat may have just added one
+    CROWN.next = setTimeout(crownLoop, (3000 - 1600 * CROWN.level) * (.6 + Math.random() * .8));   // 5 -> ~2.2 s apart
+  }
+  function crownBeat() {
+    const now = performance.now();
+    if (!CROWN.play || CROWN.live.length || now - CROWN.lastSpawn < 1200 || now - CROWN.lastBeat < 1600) return;   // never crowded
+    CROWN.lastBeat = now;
+    crownSpark(true);
+  }
+  function crownSpark(beat) {
+    if (CROWN.live.length >= 2) return;
+    const el = CROWN.els.find(e => !CROWN.live.some(s => s.el === e));
+    if (!el) return;
+    let i; do { i = Math.random() * CROWN_PTS.length | 0; } while (i === CROWN.lastPt);
+    if (CROWN_PTS[i][2] && Math.random() < .6) i = Math.random() * (CROWN_PTS.length - 3) | 0;   // spike stars are rarer
+    CROWN.lastPt = i;
+    CROWN.lastSpawn = performance.now();
+    el.style.left = (CROWN_PTS[i][0] * 100) + '%';
+    el.style.top = (CROWN_PTS[i][1] * 100) + '%';
+    CROWN.live.push({ el, t0: performance.now(), dur: 700 + Math.random() * 300, rot: Math.random() * 40 - 20,
+                      size: (CROWN_PTS[i][2] ? 1.1 : .65 + Math.random() * .35) * (beat ? 1.12 : 1), peak: .5 + .45 * CROWN.level });
+    if (!CROWN.tick) crownTick();
+  }
+  function crownTick() {                                           // fallback clock when no sound updates arrive
+    CROWN.tick = 0;
+    const now = performance.now();
+    if (now - CROWN.lastStep > 60) { crownStep(now); drawBars(); pulseDots(); }
+    if (CROWN.live.length) CROWN.tick = setTimeout(crownTick, 40);
+  }
+  function crownStep(now) {
+    CROWN.lastStep = now;
+    CROWN.live = CROWN.live.filter(s => {
+      const x = (now - s.t0) / s.dur;
+      if (x >= 1) { s.el.style.opacity = '0'; return false; }
+      const e = Math.pow(Math.sin(Math.PI * x), 2);                  // soft in, soft out
+      s.el.style.opacity = (e * s.peak).toFixed(3);
+      s.el.style.transform = 'translate(-50%,-50%) rotate(' + (s.rot + 25 * x).toFixed(1) + 'deg) scale(' + ((.3 + .7 * e) * s.size).toFixed(3) + ')';
+      return true;
+    });
+    if (PERF) PERF.sparks++;
+  }
+  document.addEventListener('visibilitychange', () => { crownSync(); vizSync(); });
+
+  // ---- cursor parallax ----------------------------------------------------------------
+  // A mouse move only records where the cursor is. At most every 60 ms we hand the browser a
+  // new resting spot, and a CSS transition glides there on the compositor thread. So the page's
+  // own code runs ~16 times a second while you move, and not at all once the cursor is still.
+  const parEl = $('par');
+  const PAR_EVERY = 60;                                  // ms between retargets
+  function parMeasure() {
+    const ov = Math.max(0, Math.min(10, cfg.parallax)) * 0.25 / 100;
+    PAR.sx = ov * innerWidth; PAR.sy = ov * innerHeight;
+    if (!PAR.sx) { PAR.x = PAR.y = 0; parEl.style.transform = ''; return; }   // off: no layer at all
+    parApply();
+  }
+  function parAim(nx, ny) {
+    PAR.nx = Math.max(-1, Math.min(1, nx)); PAR.ny = Math.max(-1, Math.min(1, ny));
+    if (!PAR.timer && PAR.sx) PAR.timer = setTimeout(parApply, PAR_EVERY);
+  }
+  function parApply() {
+    PAR.timer = 0;
+    // photo drifts away from the cursor; whole pixels keep it crisp once it comes to rest
+    const x = Math.round(-PAR.nx * PAR.sx), y = Math.round(-PAR.ny * PAR.sy);
+    if (x === PAR.x && y === PAR.y && parEl.style.transform) return;
+    PAR.x = x; PAR.y = y;
+    parEl.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
+    if (PERF) PERF.parUpdates++;
+  }
+  addEventListener('mousemove', e => parAim(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1), { passive: true });
+  document.documentElement.addEventListener('mouseleave', () => parAim(0, 0));
+
+  let resizeT = 0;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { measureLyrics(); parMeasure(); if (VIZ.on) vizSize(); }, 200); });
+  if (document.fonts) document.fonts.ready.then(measureLyrics);
+
+  // ---- Wallpaper Engine media hooks ---------------------------------------------------
+  if (window.wallpaperRegisterMediaPropertiesListener) {
+    window.wallpaperRegisterMediaPropertiesListener(e => {
+      media.title = (e && e.title) || '';
+      media.artist = (e && (e.artist || e.albumArtist)) || '';
+      renderMedia();
+      if (media.state === -1) lyPlayback(-1);
+      lyTrack(media.title, media.artist);
+    });
+  }
+  if (window.wallpaperRegisterMediaPlaybackListener) {
+    window.wallpaperRegisterMediaPlaybackListener(e => {
+      media.state = e ? e.state : -1;
+      renderMedia();
+      lyPlayback(media.state);
+    });
+  }
+  if (window.wallpaperRegisterMediaTimelineListener) {
+    window.wallpaperRegisterMediaTimelineListener(e => { if (e) lyTimeline(e.position, e.duration); });
+  }
+  if (window.wallpaperRegisterMediaStatusListener) {
+    window.wallpaperRegisterMediaStatusListener(e => {
+      if (e && !e.enabled) { media.title = ''; renderMedia(); lyTrack('', ''); }
+    });
+  }
+
+  // preview only: ?demotitle=..&demoartist=..&demostate=1  and  ?demolrc=1&demopos=SECONDS
+  if (params.has('demotitle')) {
+    media.title = params.get('demotitle'); media.artist = params.get('demoartist') || '';
+    media.state = Number(params.get('demostate') || 1);
+  }
+  if (params.has('demolrc')) {
+    const DEMO = [
+      '[00:00.00]', '[00:05.20]city lights are fading into blue', '[00:09.40]every quiet hour feels brand new',
+      '[00:13.80]i leave the window open for the rain', '[00:18.10]and let the night say nothing back again',
+      '[00:22.60]slow down, slow down', '[00:26.00]', '[00:33.50]we were only shadows on the wall',
+      '[00:37.90]counting all the seconds as they fall', '[00:42.20]if you call i might not hear a thing',
+      '[00:46.60]headphones on, just let the static sing'
+    ].join('\n');
+    media.title = media.title || 'Static Sing'; media.artist = media.artist || 'Demo';
+    if (!params.has('demostate')) media.state = MI.PLAYBACK_PLAYING;
+    LY.key = 'demo';
+    buildLyrics(parseLRC(DEMO));
+    LY.playing = media.state === MI.PLAYBACK_PLAYING;
+    lyTimeline(Number(params.get('demopos') || 15), 52);
+    lyVisibility();
+  }
+  // preview only: ?demopar=X,Y jumps the parallax to a cursor spot (-1..1);
+  //               ?demomouse=1 sweeps a fake cursor for 2 s, then lets it settle (with ?perf=1)
+  if (params.has('demopar')) {
+    const [dx, dy] = params.get('demopar').split(',').map(Number);
+    parAim(dx || 0, dy || 0);
+  }
+  if (params.has('demomouse')) {
+    setTimeout(() => {
+      const t0 = performance.now();
+      const iv = setInterval(() => {
+        const a = (performance.now() - t0) / 2000 * Math.PI * 2;
+        dispatchEvent(new MouseEvent('mousemove', { clientX: innerWidth * (0.5 + 0.42 * Math.cos(a)), clientY: innerHeight * (0.5 + 0.4 * Math.sin(a)) }));
+        if (PERF) { PERF.moves++; PERF.movesEnd = Math.round(performance.now()); }
+        if (performance.now() - t0 > 2000) clearInterval(iv);
+      }, 16);
+    }, 500);
+  }
+  // preview only: ?demosound=1 feeds a fake beat (kick every 0.5 s, hats in between) like Wallpaper
+  // Engine's audio listener would
+  if (params.has('demosound')) {
+    const t0 = performance.now(), a = new Array(128).fill(0);
+    setInterval(() => {
+      const t = (performance.now() - t0) / 1000, kick = Math.exp(-(t % .5) * 9), hat = Math.exp(-((t + .25) % .25) * 30);
+      for (let i = 0; i < 64; i++) a[i] = a[64 + i] = Math.exp(-i / 9) * (.5 + .45 * kick) + .22 * Math.exp(-i / 28) * (.6 + .4 * Math.sin(t * 5 + i * .7)) + (i > 26 ? .09 * hat : 0);
+      onSound(a);
+    }, 33);
+  }
+  // preview only: ?demospark=N holds one sparkle at its brightest on crown point N
+  if (params.has('demospark')) { CROWN.demo = true; const p = CROWN_PTS[+params.get('demospark')] || CROWN_PTS[0], el = CROWN.els[0]; el.style.left = p[0] * 100 + '%'; el.style.top = p[1] * 100 + '%'; el.style.opacity = '.9'; el.style.transform = 'translate(-50%,-50%) rotate(8deg)'; }
+  if (PERF) setInterval(() => {
+    PERF.now = Math.round(performance.now());
+    document.documentElement.dataset.perf = JSON.stringify(PERF);
+  }, 500);
+  renderMedia();
+
+  // Re-sync after sleep / pause.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); schedule(); } });
+
+  applyLook(); render(); schedule();
+
+  const reveal = () => document.body.classList.add('ready');
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(reveal);
+  setTimeout(reveal, 1500);
+</script>
+</body>
+</html>

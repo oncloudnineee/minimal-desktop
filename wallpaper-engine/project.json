@@ -1,0 +1,56 @@
+{
+  "contentrating": "Everyone",
+  "description": "Dark wallpaper with a live minimal clock, date, greeting, progress line and now playing.",
+  "file": "index.html",
+  "preview": "preview.jpg",
+  "title": "Minimal Clock - Crowned",
+  "type": "web",
+  "visibility": "private",
+  "general": {
+    "supportsaudioprocessing": true,
+    "properties": {
+      "username":     { "order": 1,  "text": "Your name (blank = none)", "type": "textinput", "value": "" },
+      "layout":       { "order": 2,  "text": "Clock position", "type": "combo", "value": "right",
+                        "options": [
+                          { "label": "Right", "value": "right" },
+                          { "label": "Left", "value": "left" },
+                          { "label": "Bottom left", "value": "bl" },
+                          { "label": "Bottom right", "value": "br" },
+                          { "label": "Center (big)", "value": "center" }
+                        ] },
+      "fontstyle":    { "order": 3,  "text": "Font style", "type": "combo", "value": "0",
+                        "options": [
+                          { "label": "Editorial (thin sans + serif)", "value": "0" },
+                          { "label": "Serif", "value": "1" },
+                          { "label": "Clean (Segoe, works offline)", "value": "2" },
+                          { "label": "Mono", "value": "3" }
+                        ] },
+      "hour24":       { "order": 4,  "text": "24-hour clock", "type": "bool", "value": false },
+      "showseconds":  { "order": 5,  "text": "Show seconds", "type": "bool", "value": false },
+      "showgreeting": { "order": 6,  "text": "Show greeting", "type": "bool", "value": true },
+      "showprogress": { "order": 7,  "text": "Show progress line", "type": "bool", "value": true },
+      "progressmode": { "order": 8,  "text": "Progress line tracks", "type": "combo", "value": "0",
+                        "options": [
+                          { "label": "Today", "value": "0" },
+                          { "label": "This week", "value": "1" },
+                          { "label": "This year", "value": "2" }
+                        ] },
+      "showmedia":    { "order": 9,  "text": "Show now playing", "type": "bool", "value": true },
+      "visualizer":   { "order": 10, "text": "Audio visualizer under the song", "type": "bool", "value": true },
+      "showlyrics":   { "order": 11, "text": "Show synced lyrics", "type": "bool", "value": true },
+      "lyricsfont":   { "order": 12, "text": "Lyrics font", "type": "combo", "value": "0",
+                        "options": [
+                          { "label": "Serif italic", "value": "0" },
+                          { "label": "Serif", "value": "1" },
+                          { "label": "Sans (thin)", "value": "2" }
+                        ] },
+      "lyricsoffset": { "order": 13, "text": "Lyrics timing (tenths of a second, + = earlier)", "type": "slider", "min": -20, "max": 20, "value": 0, "fraction": false, "editable": true },
+      "dim":          { "order": 14, "text": "Darken image", "type": "slider", "min": 0, "max": 80, "value": 0, "fraction": false, "editable": true },
+      "grain":        { "order": 15, "text": "Film grain", "type": "slider", "min": 0, "max": 20, "value": 5, "fraction": false, "editable": true },
+      "drift":        { "order": 16, "text": "Slow zoom (subtle motion)", "type": "bool", "value": false },
+      "parallax":     { "order": 17, "text": "Cursor parallax (0 = off)", "type": "slider", "min": 0, "max": 10, "value": 5, "fraction": false, "editable": true },
+      "crownglow":    { "order": 18, "text": "Crown glow + sparkles while music plays (0 = off)", "type": "slider", "min": 0, "max": 10, "value": 5, "fraction": false, "editable": true },
+      "customimage":  { "order": 19, "text": "Swap background image", "type": "file", "value": "" }
+    }
+  }
+}

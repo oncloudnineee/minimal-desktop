@@ -1,0 +1,2 @@
+Minimal Crowned - code under the MIT License (see LICENSE in the repo root).
+Artwork is not included: put your own icon_512.png and wallpaper/dark.jpg + wallpaper/light.jpg here.

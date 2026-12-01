@@ -1,0 +1,56 @@
+{
+    "name":  "Minimal Crowned",
+    "description":  "Black-and-white browser theme (sidebar, tabs, address bar) and start-page wallpaper matching the Minimal Clock desktop. No music, sounds, shaders or page styles, so it costs nothing while you browse.",
+    "developer":  {
+                      "name":  "Minimal Desktop"
+                  },
+    "icons":  {
+                  "512":  "icon_512.png"
+              },
+    "manifest_version":  3,
+    "version":  "1.0",
+    "mod":  {
+                "license":  "license.txt",
+                "payload":  {
+                                "theme":  {
+                                              "dark":  {
+                                                           "gx_accent":  {
+                                                                             "h":  45,
+                                                                             "s":  6,
+                                                                             "l":  74
+                                                                         },
+                                                           "gx_secondary_base":  {
+                                                                                     "h":  40,
+                                                                                     "s":  4,
+                                                                                     "l":  12
+                                                                                 }
+                                                       },
+                                              "light":  {
+                                                            "gx_accent":  {
+                                                                              "h":  45,
+                                                                              "s":  5,
+                                                                              "l":  30
+                                                                          },
+                                                            "gx_secondary_base":  {
+                                                                                      "h":  40,
+                                                                                      "s":  4,
+                                                                                      "l":  12
+                                                                                  }
+                                                        }
+                                          },
+                                "wallpaper":  {
+                                                  "dark":  {
+                                                               "image":  "wallpaper/dark.jpg",
+                                                               "text_color":  "#ECEBE8",
+                                                               "text_shadow":  "#000000"
+                                                           },
+                                                  "light":  {
+                                                                "image":  "wallpaper/light.jpg",
+                                                                "text_color":  "#ECEBE8",
+                                                                "text_shadow":  "#000000"
+                                                            }
+                                              }
+                            },
+                "schema_version":  1
+            }
+}

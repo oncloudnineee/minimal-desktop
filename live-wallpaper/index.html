@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minimal Clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@100..500&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@100..400&display=swap">
+<style>
+  :root {
+    --bg-hi: #1c1c1e;
+    --bg-mid: #121214;
+    --bg-lo: #0a0a0b;
+    --ink: #ecebe8;
+    --ink-2: rgb(236 235 232 / .56);
+    --ink-3: rgb(236 235 232 / .28);
+    --line: rgb(236 235 232 / .13);
+    --grain: .06;
+
+    --sans: "Inter Tight", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+
+    --time-font: var(--sans);
+    --time-weight: 200;
+    --time-track: -0.045em;
+    --date-font: var(--serif);
+    --date-style: italic;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg-lo); }
+  body {
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    user-select: none;
+    cursor: default;
+  }
+
+  /* ---------- background ---------- */
+  .bg {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(110% 85% at 20% -5%, rgb(255 255 255 / .06), transparent 60%),
+      linear-gradient(172deg, var(--bg-hi) 0%, var(--bg-mid) 52%, var(--bg-lo) 100%);
+  }
+  .glow {
+    position: fixed; left: -18vmax; top: -34vmax;
+    width: 72vmax; height: 72vmax; border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(255 255 255 / .055), transparent);
+    opacity: 0; transition: opacity 3s ease;
+    will-change: transform;
+  }
+  body.ambient .glow { opacity: 1; animation: drift 120s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: translate(58vw, 46vh); } }
+
+  .vignette {
+    position: fixed; inset: 0;
+    background: radial-gradient(125% 100% at 50% 45%, transparent 52%, rgb(0 0 0 / .55) 100%);
+  }
+  .grain {
+    position: fixed; inset: 0;
+    opacity: var(--grain);
+    background-size: 220px 220px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.6 0 0 0 -.45'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ---------- clock ---------- */
+  .stage {
+    position: fixed; inset: 0;
+    display: grid; place-content: center; justify-items: center;
+    text-align: center;
+    opacity: 0; transform: translateY(-3vh);
+    transition: opacity 1.6s ease, transform 1.6s cubic-bezier(.2, .7, .2, 1);
+  }
+  body.ready .stage { opacity: 1; transform: translateY(-4.5vh); }
+  body.static .stage { display: none; }
+  body.instant *, body.instant .stage { transition: none !important; }
+
+  .greeting {
+    margin: 0 0 2vh;
+    padding-left: .36em;            /* balances trailing letter-spacing */
+    font: 500 clamp(11px, .74vw, 18px)/1 var(--sans);
+    letter-spacing: .36em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  .time {
+    position: relative;
+    margin: 0;
+    font-family: var(--time-font);
+    font-weight: var(--time-weight);
+    font-size: clamp(88px, 11.5vw, 300px);
+    line-height: .92;
+    letter-spacing: var(--time-track);
+    font-variant-numeric: tabular-nums;
+  }
+  .time .aside {
+    position: absolute; left: 100%; bottom: .13em;
+    display: flex; flex-direction: column-reverse; align-items: flex-start; gap: .3em;
+    padding-left: .09em;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  .time .aside > :empty { display: none; }
+  .ampm {
+    font: italic 400 clamp(20px, 2vw, 50px)/1 var(--serif);
+    color: var(--ink-2);
+  }
+  .sec {
+    font: 300 clamp(12px, .95vw, 24px)/1 var(--sans);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .08em;
+    color: var(--ink-3);
+  }
+
+  .date {
+    margin: 2.4vh 0 0;
+    font-family: var(--date-font);
+    font-style: var(--date-style);
+    font-weight: 400;
+    font-size: clamp(20px, 2.05vw, 50px);
+    line-height: 1.1;
+    color: var(--ink-2);
+  }
+
+  .progress {
+    margin-top: 4.6vh;
+    display: flex; align-items: center; gap: 16px;
+    font: 500 clamp(10px, .58vw, 14px)/1 var(--sans);
+    letter-spacing: .3em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .track { position: relative; width: clamp(140px, 11vw, 280px); height: 1px; background: var(--line); overflow: hidden; }
+  .fill  { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ink-2); transition: width 1.2s ease; }
+  .progress .pct { min-width: 4ch; text-align: left; }
+  .progress .lbl { min-width: 4ch; text-align: right; }
+
+  [hidden] { display: none !important; }
+
+  /* ---------- font styles (Lively: Font style) ---------- */
+  body.f-serif {
+    --time-font: var(--serif); --time-weight: 400; --time-track: -0.02em;
+    --date-font: var(--sans);  --date-style: normal;
+  }
+  body.f-serif .time { font-size: clamp(96px, 13vw, 340px); line-height: .85; }
+  body.f-serif .date { font-size: clamp(11px, .8vw, 20px); letter-spacing: .34em; text-transform: uppercase; font-weight: 500; color: var(--ink-3); margin-top: 3.2vh; padding-left: .34em; }
+
+  body.f-clean {
+    --time-font: "Segoe UI Variable Display", "Segoe UI", sans-serif; --time-weight: 200; --time-track: -0.03em;
+    --date-font: "Segoe UI Variable Display", "Segoe UI", sans-serif; --date-style: normal;
+  }
+  body.f-clean .date { font-weight: 300; font-size: clamp(18px, 1.6vw, 40px); }
+  body.f-clean .greeting, body.f-clean .progress, body.f-clean .sec { font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+
+  body.f-mono {
+    --time-font: var(--mono); --time-weight: 200; --time-track: -0.06em;
+    --date-font: var(--mono); --date-style: normal;
+  }
+  body.f-mono .time { font-size: clamp(80px, 10vw, 260px); }
+  body.f-mono .date { font-weight: 300; font-size: clamp(14px, 1.05vw, 26px); letter-spacing: .12em; }
+  body.f-mono .greeting, body.f-mono .progress, body.f-mono .sec { font-family: var(--mono); }
+</style>
+</head>
+<body>
+  <div class="bg"></div>
+  <div class="glow"></div>
+  <div class="vignette"></div>
+  <div class="grain"></div>
+
+  <main class="stage">
+    <p class="greeting" id="greeting"></p>
+    <h1 class="time"><span id="hm">--:--</span><span class="aside"><span class="ampm" id="ampm"></span><span class="sec" id="sec"></span></span></h1>
+    <p class="date" id="date"></p>
+    <div class="progress" id="progress">
+      <span class="lbl" id="plbl">day</span>
+      <span class="track"><span class="fill" id="pfill"></span></span>
+      <span class="pct" id="ppct">0%</span>
+    </div>
+  </main>
+
+<script>
+  // Defaults match LivelyProperties.json. Lively overrides them via livelyPropertyListener;
+  // URL params (?name=..&h24=1&font=2&static=1) override them for previews.
+  const cfg = {
+    name: '',
+    h24: false,
+    seconds: false,
+    greeting: true,
+    progress: true,
+    progressMode: 0,   // 0 today, 1 this week, 2 this year
+    font: 0,           // 0 editorial, 1 serif, 2 clean, 3 mono
+    grain: 6,          // 0..20
+    ambient: false
+  };
+
+  const params = new URLSearchParams(location.search);
+  for (const [k, v] of params) {
+    if (!(k in cfg)) continue;
+    cfg[k] = typeof cfg[k] === 'boolean' ? (v === '1' || v === 'true')
+           : typeof cfg[k] === 'number'  ? Number(v) : v;
+  }
+  if (params.has('static'))  document.body.classList.add('static');
+  if (params.has('instant')) document.body.classList.add('instant');
+
+  const $ = id => document.getElementById(id);
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+                  'August', 'September', 'October', 'November', 'December'];
+  const FONTS = ['f-editorial', 'f-serif', 'f-clean', 'f-mono'];
+
+  function greetingFor(h) {
+    if (h < 5)  return 'good night';
+    if (h < 12) return 'good morning';
+    if (h < 17) return 'good afternoon';
+    if (h < 22) return 'good evening';
+    return 'good night';
+  }
+
+  function progressFor(now) {
+    const secs = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+    if (cfg.progressMode === 1) {
+      const dayIdx = (now.getDay() + 6) % 7;           // Monday = 0
+      return { label: 'week', frac: (dayIdx * 86400 + secs) / 604800 };
+    }
+    if (cfg.progressMode === 2) {
+      const y = now.getFullYear();
+      const start = new Date(y, 0, 1), end = new Date(y + 1, 0, 1);
+      return { label: String(y), frac: (now - start) / (end - start) };
+    }
+    return { label: 'day', frac: secs / 86400 };
+  }
+
+  function applyLook() {
+    const b = document.body;
+    FONTS.forEach(c => b.classList.remove(c));
+    b.classList.add(FONTS[cfg.font] || FONTS[0]);
+    b.classList.toggle('ambient', !!cfg.ambient);
+    b.style.setProperty('--grain', String(Math.max(0, Math.min(20, cfg.grain)) / 100));
+  }
+
+  function render() {
+    const now = new Date();
+    const h = now.getHours(), m = now.getMinutes(), s = now.getSeconds();
+    const mm = String(m).padStart(2, '0');
+
+    if (cfg.h24) {
+      $('hm').textContent = String(h).padStart(2, '0') + ':' + mm;
+      $('ampm').textContent = '';
+    } else {
+      $('hm').textContent = (h % 12 || 12) + ':' + mm;
+      $('ampm').textContent = h < 12 ? 'am' : 'pm';
+    }
+    $('sec').textContent = cfg.seconds ? String(s).padStart(2, '0') : '';
+
+    const name = String(cfg.name || '').trim();
+    $('greeting').textContent = greetingFor(h) + (name ? ', ' + name : '');
+    $('greeting').hidden = !cfg.greeting;
+
+    $('date').textContent = DAYS[now.getDay()] + ', ' + now.getDate() + ' ' + MONTHS[now.getMonth()];
+
+    const p = progressFor(now);
+    $('progress').hidden = !cfg.progress;
+    $('plbl').textContent = p.label;
+    $('pfill').style.width = (p.frac * 100).toFixed(2) + '%';
+    $('ppct').textContent = Math.floor(p.frac * 100) + '%';
+  }
+
+  // Tick exactly on the second (or minute) boundary, so the clock never drifts.
+  let timer;
+  function schedule() {
+    clearTimeout(timer);
+    const step = cfg.seconds ? 1000 : 60000;
+    timer = setTimeout(() => { render(); schedule(); }, step - (Date.now() % step) + 15);
+  }
+
+  // Called by Lively Wallpaper when a setting changes in its Customise panel.
+  const LIVELY = {
+    userName: 'name', hour24: 'h24', showSeconds: 'seconds', showGreeting: 'greeting',
+    showProgress: 'progress', progressMode: 'progressMode', fontStyle: 'font',
+    grain: 'grain', ambient: 'ambient'
+  };
+  function livelyPropertyListener(name, val) {
+    const key = LIVELY[name];
+    if (!key) return;
+    cfg[key] = val;
+    applyLook(); render(); schedule();
+  }
+
+  // Re-sync after sleep / Lively pause.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); schedule(); } });
+
+  applyLook(); render(); schedule();
+
+  const reveal = () => document.body.classList.add('ready');
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(reveal);
+  setTimeout(reveal, 1500);
+</script>
+</body>
+</html>

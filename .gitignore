@@ -1,0 +1,21 @@
+# Built apps: build them yourself with checklist/build.ps1 and dock/build.ps1
+checklist/app/
+dock/app/
+
+# Third-party artwork. It isn't ours to share, so it stays out of the repo.
+# Drop in your own image instead (see README).
+wallpaper-engine/bg.png
+wallpaper-engine/original.webp
+wallpaper-engine/upscaled-4k.png
+wallpaper-engine/preview.jpg
+wallpaper-engine/crown-bloom.png
+art/*.jpg
+art/*.png
+lock-screen/lock.jpg
+opera-gx-mod/icon_512.png
+opera-gx-mod/wallpaper/
+
+# Backups the scripts write when you run them
+original-settings.json
+cleanup-original-settings.json
+lock-screen/previous-lock-screen/

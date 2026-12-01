@@ -1,0 +1,14 @@
+{
+  "AppVersion": "2.0.0.0",
+  "Title": "Minimal Clock",
+  "Thumbnail": "thumbnail.png",
+  "Preview": null,
+  "Desc": "Dark monochrome wallpaper with a live clock, date, greeting and a thin progress line.",
+  "Author": "Pranav Rajeev",
+  "License": "MIT",
+  "Contact": null,
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": null,
+  "IsAbsolutePath": false
+}
